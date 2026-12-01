@@ -121,6 +121,14 @@ public final class TunnelGateway implements AutoCloseable {
     public boolean hasSingleMapping(String device) {
         return mappings.stream().filter(mapping -> mapping.deviceId().equals(device)).count()==1;
     }
+    public void sendRawToMappedPort(String device,int targetPort,byte[] data) throws IOException {
+        List<Mapping> candidates=mappings.stream()
+                .filter(mapping -> mapping.deviceId().equals(device) && mapping.targetPort()==targetPort)
+                .toList();
+        if(candidates.size()!=1) throw new IOException("Expected exactly one configured mapping for device and port");
+        Mapping mapping=candidates.get(0);
+        sendRaw(device,mapping.targetIp(),mapping.targetPort(),data);
+    }
     public void sendRaw(String device,byte[] data) throws IOException {
         Mapping mapping=mappings.stream().filter(item -> item.deviceId().equals(device)).findFirst()
                 .orElseThrow(() -> new IOException("No authorized printer mapping for device"));
@@ -329,7 +337,7 @@ public final class TunnelGateway implements AutoCloseable {
                         String code=text(frame.json(),"code",64);
                         log.warn("Tunnel target connection rejected: device={}, target={}:{}, stream={}, code={}",
                                 device,s.mapping.targetIp(),s.mapping.targetPort(),s.id,code);
-                        streams.remove(s.id,s);s.fail();
+                        streams.remove(s.id,s);s.fail("Target connection rejected: " + code);
                     }
                     case DATA -> {
                         if(!s.opened.isDone() || s.remoteFin || frame.payload().length>s.receiveCredit)
@@ -454,10 +462,11 @@ public final class TunnelGateway implements AutoCloseable {
                 session.reset(this,"TARGET_IO");
             }
         }
-        synchronized void fail() {
+        synchronized void fail() { fail("Stream unavailable"); }
+        synchronized void fail(String reason) {
             reset=true;closeSocket(local);incoming.clear();
-            opened.completeExceptionally(new IOException("Stream unavailable"));
-            done.completeExceptionally(new IOException("Stream unavailable"));notifyAll();
+            opened.completeExceptionally(new IOException(reason));
+            done.completeExceptionally(new IOException(reason));notifyAll();
         }
     }
     private static void closeSocket(Socket socket) {try {socket.close();} catch(IOException ignored) {}}

@@ -3,6 +3,7 @@ package iotproject.printer.legacy;
 import iotproject.printer.jobs.PrintJobRepository;
 import iotproject.printer.render.LegacyEscPosRenderer;
 import iotproject.printer.render.PrinterDriverRenderer;
+import iotproject.printer.tunnel.TunnelGateway;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,6 +39,9 @@ public class LegacyTcpReceiver {
     private final LegacyReceiptPreprocessor preprocessor;
     private final LegacyEscPosRenderer receiptRenderer;
     private final PrinterDriverRenderer driverRenderer;
+    private final TunnelGateway tunnel;
+    private final String printDeviceId;
+    private final int printerPort;
     private final int port;
     private final String bind;
     private final AtomicBoolean running = new AtomicBoolean();
@@ -56,12 +60,18 @@ public class LegacyTcpReceiver {
 
     public LegacyTcpReceiver(PrintJobRepository jobs, LegacyReceiptPreprocessor preprocessor,
                              LegacyEscPosRenderer receiptRenderer, PrinterDriverRenderer driverRenderer,
+                             TunnelGateway tunnel,
+                             @Value("${printer.auto-print.device-id:qingliu-esp8266}") String printDeviceId,
+                             @Value("${printer.auto-print.printer-port:9100}") int printerPort,
                              @Value("${printer.legacy.port:9100}") int port,
                              @Value("${printer.legacy.bind:0.0.0.0}") String bind) {
         this.jobs = jobs;
         this.preprocessor = preprocessor;
         this.receiptRenderer = receiptRenderer;
         this.driverRenderer = driverRenderer;
+        this.tunnel = tunnel;
+        this.printDeviceId = printDeviceId;
+        this.printerPort = printerPort;
         this.port = port;
         this.bind = bind;
     }
@@ -162,20 +172,45 @@ public class LegacyTcpReceiver {
         }
         printQueue.execute(() -> {
             long started = System.nanoTime();
+            byte[] artifact;
             try {
                 byte[] preview = receiptRenderer.renderReceiptPreview(processed.normalizedText(),
                         LegacyEscPosRenderer.LayoutSettings.defaults(), true);
-                byte[] artifact = driverRenderer.render(preview);
-                jobs.markRendered(id, artifact, sha256(artifact));
-                log.info("Queued legacy driver print job {} with {} lines and {} bytes in {} ms",
-                        id, lines.size(), artifact.length, (System.nanoTime() - started) / 1_000_000);
+                artifact = driverRenderer.render(preview);
             } catch (Exception e) {
-                String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                String reason = failureReason(e);
                 jobs.markRenderFailed(id, reason);
-                log.error("Could not render legacy driver print job {} after {} ms: {}", id,
+                log.error("Automatic print job {} render failed after {} ms: {}", id,
+                        (System.nanoTime() - started) / 1_000_000, reason);
+                return;
+            }
+            jobs.markAutomaticPrintSending(id, artifact, sha256(artifact));
+            long sendStarted = System.nanoTime();
+            try {
+                tunnel.sendRawToMappedPort(printDeviceId, printerPort, artifact);
+                jobs.markAutomaticPrintSent(id);
+                log.info("Automatically forwarded print job {} to device {} port {}: {} bytes, renderMs={} sendMs={}",
+                        id, printDeviceId, printerPort, artifact.length,
+                        (sendStarted - started) / 1_000_000, (System.nanoTime() - sendStarted) / 1_000_000);
+            } catch (Exception e) {
+                String reason = failureReason(e);
+                String code = reason.contains("Target connection rejected") ? "PRINTER_UNREACHABLE" : "AUTO_PRINT_FAILED";
+                jobs.markAutomaticPrintFailed(id, code, "自动打印失败（不会自动重试）：" + reason);
+                log.error("Automatic print job {} delivery failed after {} ms: {}", id,
                         (System.nanoTime() - started) / 1_000_000, reason);
             }
         });
+    }
+
+    private String failureReason(Throwable error) {
+        List<String> reasons = new ArrayList<>();
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            String message = current.getMessage();
+            if (message != null && !message.isBlank() && (reasons.isEmpty() || !reasons.get(reasons.size() - 1).equals(message))) {
+                reasons.add(message);
+            }
+        }
+        return reasons.isEmpty() ? error.getClass().getSimpleName() : String.join("：", reasons);
     }
 
     private String sha256(byte[] bytes) {

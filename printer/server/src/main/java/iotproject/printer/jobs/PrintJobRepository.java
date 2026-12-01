@@ -86,6 +86,34 @@ public class PrintJobRepository {
                 """, artifact, artifact.length, sha256, id);
     }
 
+    public void markAutomaticPrintSending(UUID id, byte[] artifact, String sha256) {
+        jdbcTemplate.update("""
+                UPDATE print_jobs
+                SET artifact_data = ?, artifact_size = ?, artifact_sha256 = ?,
+                    status = 'sending', delivery_status = 'sending', render_status = 'succeeded',
+                    rendered_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND status = 'accepted'
+                """, artifact, artifact.length, sha256, id);
+    }
+
+    public void markAutomaticPrintSent(UUID id) {
+        jdbcTemplate.update("""
+                UPDATE print_jobs
+                SET status = 'sent_unknown', delivery_status = 'sent_unknown',
+                    error_code = NULL, error_message = NULL, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND status = 'sending'
+                """, id);
+    }
+
+    public void markAutomaticPrintFailed(UUID id, String code, String reason) {
+        jdbcTemplate.update("""
+                UPDATE print_jobs
+                SET status = 'failed', delivery_status = 'failed', error_code = ?,
+                    error_message = ?, completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND status IN ('accepted', 'sending')
+                """, code, reason, id);
+    }
+
     public void markRenderFailed(UUID id, String message) {
         jdbcTemplate.update("""
                 UPDATE print_jobs
