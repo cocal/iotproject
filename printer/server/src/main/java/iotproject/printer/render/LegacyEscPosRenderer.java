@@ -204,8 +204,8 @@ public class LegacyEscPosRenderer {
                     for (int lineIndex = 0; lineIndex < item.lines.size(); lineIndex++) {
                         graphics.drawString(item.lines.get(lineIndex), 8, y + row.leading - 3);
                         if (lineIndex == 0) {
-                            graphics.drawString(cells.quantity, QUANTITY_LEFT, y + row.leading - 3);
-                            drawRightAligned(graphics, cells.price, PRICE_RIGHT, y + row.leading - 3);
+                            drawCentered(graphics, cells.quantity, QUANTITY_CENTER, y + row.leading - 3);
+                            drawCentered(graphics, cells.price, PRICE_CENTER, y + row.leading - 3);
                             drawRightAligned(graphics, cells.amount, AMOUNT_RIGHT, y + row.leading - 3);
                         }
                         y += row.leading;
@@ -257,8 +257,8 @@ public class LegacyEscPosRenderer {
     }
 
     private static final int TABLE_NAME_WIDTH = 390;
-    private static final int QUANTITY_LEFT = 326; // Shifted left by three 28 px Chinese glyph widths.
-    private static final int PRICE_RIGHT = 442; // Shifted left by one 28 px Chinese glyph width.
+    private static final int QUANTITY_CENTER = 340; // Center the quantity column.
+    private static final int PRICE_CENTER = 445; // Center the price column, shifted one Chinese glyph right.
     private static final int AMOUNT_RIGHT = 568;
 
     static TableLayout formatTableRows(String[] source, Set<Integer> rowIndexes) {
@@ -302,6 +302,10 @@ public class LegacyEscPosRenderer {
 
     private static boolean numeric(String value) {
         return value.matches("[+-]?\\d+(?:\\.\\d+)?");
+    }
+
+    private static void drawCentered(Graphics2D graphics, String text, int center, int baseline) {
+        graphics.drawString(text, center - graphics.getFontMetrics().stringWidth(text) / 2, baseline);
     }
 
     private static void drawRightAligned(Graphics2D graphics, String text, int right, int baseline) {

@@ -237,7 +237,7 @@ def create_app(overrides=None):
                 ipaddress.ip_address(source_ip)
                 clauses.append('source_ip = %s::inet')
                 params.append(source_ip)
-            status = request.args.get('status', 'queued') or 'queued'
+            status = request.args.get('status', 'all') or 'all'
             if status == 'all':
                 clauses.append("status <> 'discarded'")
             elif status:

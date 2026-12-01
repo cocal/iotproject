@@ -71,7 +71,7 @@ td.raw-preview:hover,td.raw-preview:focus{color:#126a55;text-decoration:underlin
 
 /* Compact operational console styling. */
 :root{color:#1c2b33;background:#f4f6f7;font-size:14px}
-header,main{max-width:1480px;padding-left:32px;padding-right:32px}
+header,main{max-width:1280px;padding-left:28px;padding-right:28px}
 header{padding-top:24px;padding-bottom:14px;border-bottom:1px solid #dce3e6}
 .brand{color:#16765f;letter-spacing:1.2px}
 h1{font-size:25px;letter-spacing:0;margin:7px 0}
