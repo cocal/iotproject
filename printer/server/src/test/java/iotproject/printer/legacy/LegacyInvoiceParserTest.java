@@ -79,4 +79,10 @@ class LegacyInvoiceParserTest {
 
         assertThat(parsed.get("validationErrors")).asList().contains("合计金额格式无效");
     }
+    @Test
+    void acceptsDifferentCounterpartyAndCustomerLabelsWithoutMatchingThem() {
+        var parsed = parser.parse(List.of("往来单位:甲公司", "客户:乙客户", "单号:XS006",
+                "品名 数量", "测试商品 1", "合计:1", "地址:测试地址"));
+        assertThat(parsed.get("validationErrors")).asList().isEmpty();
+    }
 }

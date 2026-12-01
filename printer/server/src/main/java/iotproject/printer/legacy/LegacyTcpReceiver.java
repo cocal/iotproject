@@ -1,7 +1,8 @@
 package iotproject.printer.legacy;
 
 import iotproject.printer.jobs.PrintJobRepository;
-import iotproject.printer.render.EscPosReceiptRenderer;
+import iotproject.printer.render.LegacyEscPosRenderer;
+import iotproject.printer.render.PrinterDriverRenderer;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,7 +36,8 @@ public class LegacyTcpReceiver {
 
     private final PrintJobRepository jobs;
     private final LegacyReceiptPreprocessor preprocessor;
-    private final EscPosReceiptRenderer renderer;
+    private final LegacyEscPosRenderer receiptRenderer;
+    private final PrinterDriverRenderer driverRenderer;
     private final int port;
     private final String bind;
     private final AtomicBoolean running = new AtomicBoolean();
@@ -53,12 +55,13 @@ public class LegacyTcpReceiver {
     private volatile ServerSocket serverSocket;
 
     public LegacyTcpReceiver(PrintJobRepository jobs, LegacyReceiptPreprocessor preprocessor,
-                             EscPosReceiptRenderer renderer,
+                             LegacyEscPosRenderer receiptRenderer, PrinterDriverRenderer driverRenderer,
                              @Value("${printer.legacy.port:9100}") int port,
                              @Value("${printer.legacy.bind:0.0.0.0}") String bind) {
         this.jobs = jobs;
         this.preprocessor = preprocessor;
-        this.renderer = renderer;
+        this.receiptRenderer = receiptRenderer;
+        this.driverRenderer = driverRenderer;
         this.port = port;
         this.bind = bind;
     }
@@ -158,13 +161,19 @@ public class LegacyTcpReceiver {
             return;
         }
         printQueue.execute(() -> {
+            long started = System.nanoTime();
             try {
-                byte[] artifact = renderer.render(parsed);
+                byte[] preview = receiptRenderer.renderReceiptPreview(processed.normalizedText(),
+                        LegacyEscPosRenderer.LayoutSettings.defaults(), true);
+                byte[] artifact = driverRenderer.render(preview);
                 jobs.markRendered(id, artifact, sha256(artifact));
-                log.info("Queued legacy print job {} with {} lines and {} bytes", id, lines.size(), artifact.length);
-            } catch (RuntimeException e) {
-                jobs.markRenderFailed(id, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
-                log.error("Could not render legacy print job {}", id, e);
+                log.info("Queued legacy driver print job {} with {} lines and {} bytes in {} ms",
+                        id, lines.size(), artifact.length, (System.nanoTime() - started) / 1_000_000);
+            } catch (Exception e) {
+                String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                jobs.markRenderFailed(id, reason);
+                log.error("Could not render legacy driver print job {} after {} ms: {}", id,
+                        (System.nanoTime() - started) / 1_000_000, reason);
             }
         });
     }

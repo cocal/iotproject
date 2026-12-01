@@ -1,7 +1,8 @@
 package iotproject.printer.legacy;
 
 import iotproject.printer.jobs.PrintJobRepository;
-import iotproject.printer.render.EscPosReceiptRenderer;
+import iotproject.printer.render.LegacyEscPosRenderer;
+import iotproject.printer.render.PrinterDriverRenderer;
 import org.junit.jupiter.api.Test;
 import java.net.*;
 import java.nio.charset.Charset;
@@ -15,7 +16,7 @@ class LegacySourceIpTest {
         var jobs=mock(PrintJobRepository.class);
         UUID id=UUID.randomUUID();
         when(jobs.createLegacyJob(anyString(),anyMap(),anyString())).thenReturn(id);
-        var receiver=new LegacyTcpReceiver(jobs,new LegacyReceiptPreprocessor(new LegacyInvoiceParser()),new EscPosReceiptRenderer(),0,"127.0.0.1");
+        var receiver=receiver(jobs);
         try(var listener=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"));
             var sender=new Socket("127.0.0.1",listener.getLocalPort());var accepted=listener.accept()) {
             var method=LegacyTcpReceiver.class.getDeclaredMethod("handle",Socket.class);method.setAccessible(true);
@@ -36,7 +37,7 @@ class LegacySourceIpTest {
             var jobs=mock(PrintJobRepository.class);
             UUID id=UUID.randomUUID();
             when(jobs.createLegacyJob(anyString(),anyMap(),anyString())).thenReturn(id);
-            var receiver=new LegacyTcpReceiver(jobs,new LegacyReceiptPreprocessor(new LegacyInvoiceParser()),new EscPosReceiptRenderer(),0,"127.0.0.1");
+            var receiver=receiver(jobs);
             try(var listener=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"));
                 var sender=new Socket("127.0.0.1",listener.getLocalPort());var accepted=listener.accept()) {
                 var method=LegacyTcpReceiver.class.getDeclaredMethod("handle",Socket.class);method.setAccessible(true);
@@ -47,9 +48,17 @@ class LegacySourceIpTest {
                 sender.getOutputStream().write(raw.getBytes(Charset.forName("GBK")));sender.shutdownOutput();
                 handling.get(3,TimeUnit.SECONDS);
                 verify(jobs).createLegacyJob(eq(raw.stripTrailing()),argThat(data->data.get("customer").equals("测试客户")),eq("127.0.0.1"));
-                if(addressLine) verify(jobs,timeout(3000)).markRendered(eq(id),any(byte[].class),anyString());
+                if(addressLine) verify(jobs,timeout(3000)).markRendered(eq(id),eq(new byte[]{2}),anyString());
                 else verify(jobs).markDiscarded(eq(id),contains("缺少地址"));
             } finally {receiver.stop();}
         }
+    }
+    private LegacyTcpReceiver receiver(PrintJobRepository jobs) throws Exception {
+        var receiptRenderer = mock(LegacyEscPosRenderer.class);
+        var driverRenderer = mock(PrinterDriverRenderer.class);
+        when(receiptRenderer.renderReceiptPreview(anyString(), any(), eq(true))).thenReturn(new byte[]{1});
+        when(driverRenderer.render(any(byte[].class))).thenReturn(new byte[]{2});
+        return new LegacyTcpReceiver(jobs, new LegacyReceiptPreprocessor(new LegacyInvoiceParser()),
+                receiptRenderer, driverRenderer, 0, "127.0.0.1");
     }
 }

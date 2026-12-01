@@ -204,7 +204,7 @@ public class LegacyEscPosRenderer {
                     for (int lineIndex = 0; lineIndex < item.lines.size(); lineIndex++) {
                         graphics.drawString(item.lines.get(lineIndex), 8, y + row.leading - 3);
                         if (lineIndex == 0) {
-                            drawRightAligned(graphics, cells.quantity, QUANTITY_RIGHT, y + row.leading - 3);
+                            graphics.drawString(cells.quantity, QUANTITY_LEFT, y + row.leading - 3);
                             drawRightAligned(graphics, cells.price, PRICE_RIGHT, y + row.leading - 3);
                             drawRightAligned(graphics, cells.amount, AMOUNT_RIGHT, y + row.leading - 3);
                         }
@@ -257,8 +257,8 @@ public class LegacyEscPosRenderer {
     }
 
     private static final int TABLE_NAME_WIDTH = 390;
-    private static final int QUANTITY_RIGHT = 410;
-    private static final int PRICE_RIGHT = 470;
+    private static final int QUANTITY_LEFT = 326; // Shifted left by three 28 px Chinese glyph widths.
+    private static final int PRICE_RIGHT = 442; // Shifted left by one 28 px Chinese glyph width.
     private static final int AMOUNT_RIGHT = 568;
 
     static TableLayout formatTableRows(String[] source, Set<Integer> rowIndexes) {
