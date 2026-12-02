@@ -232,11 +232,7 @@ public class LegacyEscPosRenderer {
     }
 
     private Font metadataFont(String text) {
-        if (text.startsWith("单号")) return font("Noto Sans CJK SC", 20, false);
-        if (text.startsWith("时间")) return font("Noto Sans CJK SC", 20, false);
-        if (text.startsWith("往来单位") || text.startsWith("客户") || text.startsWith("操作员"))
-            return font("Noto Sans CJK SC", 22, false);
-        return font("Noto Sans CJK SC", 20, false);
+        return font("Noto Sans CJK SC", 26, false);
     }
 
     private String singleLine(String text, FontMetrics metrics, int maxWidth) {
