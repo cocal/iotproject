@@ -252,9 +252,9 @@ public class LegacyEscPosRenderer {
         return new Font(family, bold ? Font.BOLD : Font.PLAIN, size);
     }
 
-    private static final int TABLE_NAME_WIDTH = 390;
-    private static final int QUANTITY_CENTER = 340; // Center the quantity column.
-    private static final int PRICE_CENTER = 445; // Center the price column, shifted one Chinese glyph right.
+    private static final int TABLE_NAME_WIDTH = 232;
+    private static final int QUANTITY_CENTER = 284; // Shift left by two 28 px Chinese glyph widths.
+    private static final int PRICE_CENTER = 389; // Shift left by two 28 px Chinese glyph widths.
     private static final int AMOUNT_RIGHT = 568;
 
     static TableLayout formatTableRows(String[] source, Set<Integer> rowIndexes) {
