@@ -18,11 +18,8 @@ class ConsoleTest(unittest.TestCase):
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.firmware_path = Path(self.temp.name) / 'legacy.zip'
-        self.firmware_path.write_bytes(b'private-firmware')
         self.app = create_app(dict(TESTING=True, SECRET_KEY='test-secret', ADMIN_HASH=self.password_hash,
                                   STATE_DB=self.temp.name+'/state.db', SESSION_COOKIE_SECURE=False,
-                                  LEGACY_FIRMWARE=str(self.firmware_path), LEGACY_FIRMWARE_VERSION='1.0.1',
                                   DEVICE_ID='qingliu-esp8266', TEST_PRINTER_IP='192.168.180.94'))
         self.client = self.app.test_client()
         self.calls = []
@@ -65,10 +62,10 @@ class ConsoleTest(unittest.TestCase):
         result=self.client.get('/console/api/jobs',query_string={'q':"' OR 1=1 --",'ip':'192.0.2.1','from':'2026-11-01','to':'2026-11-08'})
         self.assertEqual(200,result.status_code)
         sql,params=self.calls[-1]
-        self.assertIn("status = %s",sql)
-        self.assertIn('queued',params)
+        self.assertIn("status <> 'discarded'",sql)
+        self.assertNotIn('queued',params)
         self.client.get('/console/api/jobs',query_string={'status':''})
-        self.assertIn('queued',self.calls[-1][1])
+        self.assertIn("status <> 'discarded'",self.calls[-1][0])
         self.assertNotIn("' OR 1=1",sql)
         self.assertIn("%' OR 1=1 --%",params)
         self.assertEqual(1,result.json['total'])
@@ -122,22 +119,6 @@ class ConsoleTest(unittest.TestCase):
         self.assertIn("AT TIME ZONE 'Asia/Shanghai'",self.calls[-2][0])
         self.assertIn('raw_preview',self.calls[-1][0])
         self.assertIn('今日废弃报文',self.client.get('/console/').text)
-
-    def test_legacy_firmware_download_requires_login(self):
-        path='/console/downloads/esp8266-core-2.4.2-tls10-v1.0.1.zip'
-        self.assertEqual(302,self.client.get(path).status_code)
-        self.login()
-        page=self.client.get('/console/').text
-        self.assertIn(path,page)
-        self.assertIn('版本 1.0.1',page)
-        self.assertIn('测试打印',page)
-        self.assertIn('192.168.180.94',page)
-        with self.client.get(path) as response:
-            self.assertEqual(200,response.status_code)
-            self.assertEqual(b'private-firmware',response.data)
-            self.assertIn('esp8266-core-2.4.2-tls10-v1.0.1.zip',response.headers['Content-Disposition'])
-            self.assertEqual('no-store',response.headers['Cache-Control'])
-        self.assertEqual(404,self.client.get('/console/downloads/esp8266-core-2.4.2-tls10-v9.9.9.zip').status_code)
 
     def test_admin_actions_require_login_csrf_and_bounded_scan_range(self):
         self.assertEqual(401,self.client.post('/console/api/admin/scan',json={'cidr':'10.0.0.0/24'}).status_code)

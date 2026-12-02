@@ -15,7 +15,7 @@ from pathlib import Path
 
 import psycopg
 from psycopg.rows import dict_row
-from flask import Flask, Response, abort, jsonify, redirect, render_template, request, send_file, session, url_for
+from flask import Flask, Response, abort, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash
 
@@ -53,8 +53,6 @@ def create_app(overrides=None):
         ADMIN_API_KEY=os.environ.get('CONSOLE_ADMIN_API_KEY', ''),
         DEVICE_ID=os.environ.get('CONSOLE_DEVICE_ID', ''),
         TEST_PRINTER_IP=os.environ.get('CONSOLE_TEST_PRINTER_IP', ''),
-        LEGACY_FIRMWARE=os.environ.get('CONSOLE_LEGACY_FIRMWARE', ''),
-        LEGACY_FIRMWARE_VERSION=os.environ.get('CONSOLE_LEGACY_FIRMWARE_VERSION', '1.0.0'),
         STATE_DB=os.environ.get('CONSOLE_STATE_DB', '/var/lib/printer-console/security.sqlite'),
         SESSION_COOKIE_NAME='printer_console', SESSION_COOKIE_PATH=PREFIX,
         SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
@@ -198,25 +196,9 @@ def create_app(overrides=None):
     @app.get(PREFIX + '/')
     @protect
     def index():
-        firmware_path = app.config['LEGACY_FIRMWARE']
-        firmware_available = bool(firmware_path and Path(firmware_path).is_file())
         return render_template('index.html', csrf=session['csrf'], username=session['user'],
-                               firmware_available=firmware_available,
-                               firmware_version=app.config['LEGACY_FIRMWARE_VERSION'],
                                device_id=app.config['DEVICE_ID'],
                                test_printer_ip=app.config['TEST_PRINTER_IP'])
-
-    @app.get(PREFIX + '/downloads/esp8266-core-2.4.2-tls10-v<version>.zip')
-    @protect
-    def legacy_firmware(version):
-        if version != app.config['LEGACY_FIRMWARE_VERSION']:
-            abort(404)
-        firmware_path = app.config['LEGACY_FIRMWARE']
-        if not firmware_path or not Path(firmware_path).is_file():
-            abort(404)
-        return send_file(firmware_path, as_attachment=True,
-                         download_name=f'esp8266-core-2.4.2-tls10-v{version}.zip',
-                         mimetype='application/zip', max_age=0)
 
     @app.get(PREFIX + '/api/jobs')
     @protect
