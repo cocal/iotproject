@@ -146,6 +146,40 @@ class ConsoleTest(unittest.TestCase):
         self.assertTrue(response.json['devices'][1]['online'])
         self.assertTrue(send.call_args.args[0].full_url.endswith('/devices/status'))
 
+    def test_shared_layout_list_requires_login_and_proxies(self):
+        self.assertEqual(401,self.client.get('/console/api/layouts').status_code)
+        self.app.config.update(ADMIN_API_URL='http://printer-api.internal/internal/console', ADMIN_API_KEY='test-api-key')
+        self.login()
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self,*args): pass
+            def read(self): return b'{"profiles":[],"defaultId":""}'
+        with patch('app.urllib.request.urlopen',return_value=Response()) as send:
+            response=self.client.get('/console/api/layouts')
+        self.assertEqual(200,response.status_code)
+        self.assertEqual([],response.json['profiles'])
+        self.assertTrue(send.call_args.args[0].full_url.endswith('/layouts'))
+
+    def test_shared_layout_save_requires_csrf_and_forwards_json(self):
+        self.app.config.update(ADMIN_API_URL='http://printer-api.internal/internal/console',
+                               ADMIN_API_KEY='test-api-key')
+        self.login()
+        token=re.search(r'name="csrf" value="([^"]+)"',self.client.get('/console/').text).group(1)
+        payload={'id':'11111111-1111-4111-8111-111111111111','name':'共享默认','format':'image',
+                 'layout':{'companySize':34},'nativeSettings':{},'includePrintTime':True,'makeDefault':True}
+        self.assertEqual(400,self.client.post('/console/api/admin/layouts',json=payload).status_code)
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self,*args): pass
+            def read(self): return b'{"result":"saved"}'
+        with patch('app.urllib.request.urlopen',return_value=Response()) as send:
+            response=self.client.post('/console/api/admin/layouts',json=payload,headers={'X-CSRF-Token':token})
+        self.assertEqual(200,response.status_code)
+        forwarded=json.loads(send.call_args.args[0].data)
+        self.assertEqual('11111111-1111-4111-8111-111111111111',forwarded['id'])
+        self.assertEqual('admin',forwarded['operator'])
+        self.assertEqual('qingliu-esp8266',forwarded['deviceId'])
+
     def test_test_print_action_uses_configured_device_and_csrf(self):
         self.app.config.update(ADMIN_API_URL='http://printer-api.internal/internal/console',
                                ADMIN_API_KEY='test-api-key')
@@ -201,7 +235,8 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(200,response.status_code)
         forwarded=json.loads(send.call_args.args[0].data)
         self.assertEqual('image',forwarded['mode'])
-        self.assertEqual(20,forwarded['layout']['bodySize'])
+        self.assertEqual(34,forwarded['layout']['companySize'])
+        self.assertEqual(26,forwarded['layout']['bodySize'])
         self.assertNotIn('imageBase64',forwarded)
         self.assertLess(len(send.call_args.args[0].data),1024)
 

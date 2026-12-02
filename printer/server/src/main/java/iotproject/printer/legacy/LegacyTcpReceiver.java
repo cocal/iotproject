@@ -2,11 +2,13 @@ package iotproject.printer.legacy;
 
 import iotproject.printer.jobs.PrintJobRepository;
 import iotproject.printer.render.LegacyEscPosRenderer;
+import iotproject.printer.system.PrintLayoutProfileRepository;
 import iotproject.printer.tunnel.TunnelGateway;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -37,6 +39,7 @@ public class LegacyTcpReceiver {
     private final PrintJobRepository jobs;
     private final LegacyReceiptPreprocessor preprocessor;
     private final LegacyEscPosRenderer receiptRenderer;
+    private final PrintLayoutProfileRepository layoutProfiles;
     private final TunnelGateway tunnel;
     private final String printDeviceId;
     private final int printerPort;
@@ -56,8 +59,9 @@ public class LegacyTcpReceiver {
     private final Semaphore clientSlots = new Semaphore(MAX_CLIENTS);
     private volatile ServerSocket serverSocket;
 
+    @Autowired
     public LegacyTcpReceiver(PrintJobRepository jobs, LegacyReceiptPreprocessor preprocessor,
-                             LegacyEscPosRenderer receiptRenderer, TunnelGateway tunnel,
+                             LegacyEscPosRenderer receiptRenderer, TunnelGateway tunnel, PrintLayoutProfileRepository layoutProfiles,
                              @Value("${printer.auto-print.device-id:qingliu-esp8266}") String printDeviceId,
                              @Value("${printer.auto-print.printer-port:9100}") int printerPort,
                              @Value("${printer.legacy.port:9100}") int port,
@@ -66,10 +70,17 @@ public class LegacyTcpReceiver {
         this.preprocessor = preprocessor;
         this.receiptRenderer = receiptRenderer;
         this.tunnel = tunnel;
+        this.layoutProfiles = layoutProfiles;
         this.printDeviceId = printDeviceId;
         this.printerPort = printerPort;
         this.port = port;
         this.bind = bind;
+    }
+
+    public LegacyTcpReceiver(PrintJobRepository jobs, LegacyReceiptPreprocessor preprocessor,
+                             LegacyEscPosRenderer receiptRenderer, TunnelGateway tunnel,
+                             String printDeviceId, int printerPort, int port, String bind) {
+        this(jobs, preprocessor, receiptRenderer, tunnel, null, printDeviceId, printerPort, port, bind);
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -170,8 +181,10 @@ public class LegacyTcpReceiver {
             long started = System.nanoTime();
             byte[] artifact;
             try {
-                artifact = receiptRenderer.renderReceipt(rawPayload,
-                        LegacyEscPosRenderer.LayoutSettings.defaults(), true);
+                var activeLayout = layoutProfiles == null ? null : layoutProfiles.activeLayout();
+                var settings = activeLayout == null ? LegacyEscPosRenderer.LayoutSettings.defaults() : activeLayout.settings();
+                boolean includePrintTime = activeLayout == null || activeLayout.includePrintTime();
+                artifact = receiptRenderer.renderReceipt(rawPayload, settings, includePrintTime);
             } catch (Exception e) {
                 String reason = failureReason(e);
                 jobs.markRenderFailed(id, reason);

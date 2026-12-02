@@ -33,7 +33,7 @@ public class LegacyEscPosRenderer {
                                  boolean bodyBold, boolean totalBold, String companyAlign, String titleAlign,
                                  String bodyAlign, String totalAlign) {
         public static LayoutSettings defaults() {
-            return new LayoutSettings(30, 38, 26, 30, 10, 4, false, true, false, false,
+            return new LayoutSettings(34, 38, 26, 30, 10, 4, false, true, false, false,
                     "center", "center", "left", "left");
         }
 

@@ -21,8 +21,8 @@ from werkzeug.security import check_password_hash
 
 PREFIX = '/console'
 DEFAULT_RECEIPT_LAYOUT = {
-    'companySize': 28, 'titleSize': 34, 'bodySize': 20, 'totalSize': 24,
-    'tableSpaces': 5, 'lineSpacing': 2, 'companyBold': False, 'titleBold': True,
+    'companySize': 34, 'titleSize': 38, 'bodySize': 26, 'totalSize': 30,
+    'tableSpaces': 10, 'lineSpacing': 4, 'companyBold': False, 'titleBold': True,
     'bodyBold': False, 'totalBold': False, 'companyAlign': 'center', 'titleAlign': 'center',
     'bodyAlign': 'left', 'totalAlign': 'left'
 }
@@ -298,6 +298,40 @@ def create_app(overrides=None):
     @protect
     def device_status():
         return admin_get('/devices/status')
+
+    @app.get(PREFIX + '/api/layouts')
+    @protect
+    def layout_profiles():
+        return admin_get('/layouts')
+
+    @app.post(PREFIX + '/api/admin/layouts')
+    @protect
+    def save_layout_profile():
+        csrf()
+        return admin_action('/layouts', request.json or {})
+
+    @app.post(PREFIX + '/api/admin/layouts/<uuid:profile_id>/default')
+    @protect
+    def activate_layout_profile(profile_id):
+        csrf()
+        return admin_action('/layouts/' + str(profile_id) + '/default', {})
+
+    @app.delete(PREFIX + '/api/admin/layouts/<uuid:profile_id>')
+    @protect
+    def delete_layout_profile(profile_id):
+        csrf()
+        if not app.config['ADMIN_API_URL'] or not app.config['ADMIN_API_KEY'] or not app.config['DEVICE_ID']:
+            return jsonify(error='打印机管理接口尚未配置'), 503
+        req = urllib.request.Request(app.config['ADMIN_API_URL'].rstrip('/') + '/layouts/' + str(profile_id),
+                                     headers={'X-Console-Key': app.config['ADMIN_API_KEY']}, method='DELETE')
+        try:
+            with urllib.request.urlopen(req, timeout=15) as response:
+                return jsonify(json.loads(response.read()))
+        except urllib.error.HTTPError as error:
+            return jsonify(error='排版方案删除失败'), error.code
+        except Exception:
+            app.logger.warning('Shared print layout delete unavailable')
+            return jsonify(error='打印服务暂时不可用'), 503
 
     @app.post(PREFIX + '/api/admin/test-print')
     @protect

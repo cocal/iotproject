@@ -33,6 +33,7 @@ public class ConsoleAdminController {
     private static final List<Integer> PRINTER_PORTS = List.of(9100, 631, 515);
     private final TunnelGateway tunnel;
     private final PrintJobRepository jobs;
+    private final PrintLayoutProfileRepository layoutProfiles;
     private final EscPosReceiptRenderer renderer;
     private final LegacyEscPosRenderer legacyRenderer = new LegacyEscPosRenderer();
     private final NativeEscPosRenderer nativeRenderer = new NativeEscPosRenderer();
@@ -46,12 +47,55 @@ public class ConsoleAdminController {
     private final ConcurrentMap<UUID,ScanState> scans=new ConcurrentHashMap<>();
 
     public ConsoleAdminController(TunnelGateway tunnel, PrintJobRepository jobs, EscPosReceiptRenderer renderer,
-                                  JdbcTemplate jdbc, ObjectMapper objectMapper, PrinterDriverRenderer driverRenderer,
+                                  JdbcTemplate jdbc, ObjectMapper objectMapper, PrinterDriverRenderer driverRenderer, PrintLayoutProfileRepository layoutProfiles,
                                   @Value("${printer.console-admin.api-key:}") String apiKey,
                                   @Value("${printer.console-admin.allowed-cidrs:}") String cidrs) {
         this.tunnel=tunnel;this.jobs=jobs;this.renderer=renderer;this.jdbc=jdbc;this.objectMapper=objectMapper;this.apiKey=apiKey;
         this.allowedCidrs=Arrays.stream(cidrs.split(",")).map(String::trim).filter(s->!s.isEmpty()).toList();
-        this.driverRenderer=driverRenderer;
+        this.driverRenderer=driverRenderer;this.layoutProfiles=layoutProfiles;
+    }
+
+
+    @GetMapping("/layouts")
+    public ResponseEntity<?> layoutProfiles(@RequestHeader("X-Console-Key") String key) {
+        if (!authorized(key)) return ResponseEntity.status(401).build();
+        var profiles = layoutProfiles.findAll();
+        return ResponseEntity.ok(Map.of("profiles", profiles,
+                "defaultId", profiles.stream().filter(PrintLayoutProfileRepository.Profile::isDefault)
+                        .map(profile -> profile.id().toString()).findFirst().orElse("")));
+    }
+
+    @PostMapping("/layouts")
+    public ResponseEntity<?> saveLayoutProfile(@RequestHeader("X-Console-Key") String key,
+                                                @RequestBody PrintLayoutProfileRepository.ProfileInput input) {
+        if (!authorized(key)) return ResponseEntity.status(401).build();
+        if (input.id() == null || input.name() == null || input.name().isBlank() || input.name().trim().length() > 80
+                || input.layout() == null || input.nativeSettings() == null
+                || !List.of("image", "driver").contains(input.format()))
+            return ResponseEntity.badRequest().body(Map.of("error", "invalid_layout_profile"));
+        try {
+            layoutProfiles.save(input, input.operator() == null || input.operator().isBlank() ? "console" : input.operator());
+            return ResponseEntity.ok(Map.of("result", "saved"));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", "invalid_layout_profile"));
+        } catch (Exception e) {
+            log.warn("Could not save shared print layout profile", e);
+            return ResponseEntity.internalServerError().body(Map.of("error", "layout_profile_save_failed"));
+        }
+    }
+
+    @PostMapping("/layouts/{id}/default")
+    public ResponseEntity<?> activateLayoutProfile(@RequestHeader("X-Console-Key") String key, @PathVariable UUID id) {
+        if (!authorized(key)) return ResponseEntity.status(401).build();
+        return layoutProfiles.makeDefault(id) ? ResponseEntity.ok(Map.of("result", "default_updated"))
+                : ResponseEntity.notFound().build();
+    }
+
+    @DeleteMapping("/layouts/{id}")
+    public ResponseEntity<?> deleteLayoutProfile(@RequestHeader("X-Console-Key") String key, @PathVariable UUID id) {
+        if (!authorized(key)) return ResponseEntity.status(401).build();
+        return layoutProfiles.delete(id) ? ResponseEntity.ok(Map.of("result", "deleted"))
+                : ResponseEntity.notFound().build();
     }
 
     @PostMapping("/scan")

@@ -7,7 +7,7 @@ let previewPromise = Promise.resolve(false), previewUrl = '';
 let layoutPreviewGeneration = 0, layoutPreviewTimer = 0, previewRecordId = '';
 const layoutStorageKey='printerReceiptLayoutsV1';
 const nativeLayoutMigrationKey='printerNativeReceiptLayoutV3';
-const defaultLayout={companySize:30,titleSize:38,bodySize:26,totalSize:30,tableSpaces:10,lineSpacing:4,companyBold:false,titleBold:true,bodyBold:false,totalBold:false,companyAlign:'center',titleAlign:'center',bodyAlign:'left',totalAlign:'left'};
+const defaultLayout={companySize:34,titleSize:38,bodySize:26,totalSize:30,tableSpaces:10,lineSpacing:4,companyBold:false,titleBold:true,bodyBold:false,totalBold:false,companyAlign:'center',titleAlign:'center',bodyAlign:'left',totalAlign:'left'};
 const defaultNative={font:'A',lineSpacingDots:16,tableSpaces:3,blocks:defaultNativeBlocks()};
 const sectionNames={company:'店名',title:'单据标题',body:'正文',table:'商品表格',total:'金额合计',address:'地址'};
 const layoutBounds={companySize:[18,48],titleSize:[18,56],bodySize:[14,36],totalSize:[14,48],tableSpaces:[1,20],lineSpacing:[0,20]};
@@ -51,7 +51,7 @@ function loadProfiles(){
   try{
     const stored=JSON.parse(localStorage.getItem(layoutStorageKey)||'null');
     if(stored&&Array.isArray(stored.profiles)&&stored.profiles.length){
-      const profiles=stored.profiles.map(profile=>({id:String(profile.id),name:String(profile.name||'未命名方案').trim(),layout:normalizeLayout(profile.layout),nativeSettings:normalizeNative(profile.nativeSettings),format:profile.format==='driver'?'driver':'image'}));
+      const profiles=stored.profiles.map(profile=>({id:String(profile.id),name:String(profile.name||'未命名方案').trim(),layout:normalizeLayout(profile.layout),nativeSettings:normalizeNative(profile.nativeSettings),format:profile.format==='driver'?'driver':'image',includePrintTime:profile.includePrintTime!==false}));
       if(localStorage.getItem(nativeLayoutMigrationKey)!=='done'){
         const defaultProfile=profiles.find(profile=>profile.name==='默认方案');
         if(defaultProfile)defaultProfile.nativeSettings=normalizeNative(defaultNative);
@@ -65,8 +65,8 @@ function loadProfiles(){
       return {activeId:unique.find(profile=>profile.name===activeName)?.id||unique[0].id,profiles:unique};
     }
     const legacy=JSON.parse(localStorage.getItem('printerReceiptLayoutV1')||'null');
-    return {activeId:'default',profiles:[{id:'default',name:'默认方案',layout:normalizeLayout(legacy||defaultLayout),nativeSettings:{...defaultNative},format:'image'}]};
-  }catch{return {activeId:'default',profiles:[{id:'default',name:'默认方案',layout:{...defaultLayout},nativeSettings:{...defaultNative},format:'image'}]};}
+    return {activeId:'default',profiles:[{id:'default',name:'默认方案',layout:normalizeLayout(legacy||defaultLayout),nativeSettings:{...defaultNative},format:'image',includePrintTime:true}]};
+  }catch{return {activeId:'default',profiles:[{id:'default',name:'默认方案',layout:{...defaultLayout},nativeSettings:{...defaultNative},format:'image',includePrintTime:true}]};}
 }
 let layoutProfiles=loadProfiles();
 function persistProfiles(){localStorage.setItem(layoutStorageKey,JSON.stringify(layoutProfiles));}
@@ -193,6 +193,43 @@ async function action(path,payload) {
   if(response.status===401){location.assign('/console/login');throw Error('请重新登录');}
   const result=await response.json();if(!response.ok)throw Error(result.error||'操作失败');return result;
 }
+
+async function layoutAction(method,path,payload){
+  const response=await fetch('/console/api/admin/layouts'+path,{method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':document.querySelector('#printer-scan [name=csrf]').value},...(payload?{body:JSON.stringify(payload)}:{})});
+  if(response.status===401){location.assign('/console/login');throw Error('请重新登录');}
+  const result=await response.json();if(!response.ok)throw Error(result.error||'共享排版方案操作失败');return result;
+}
+async function saveSharedProfile(profile,makeDefault=false){
+  return layoutAction('POST','',{id:profile.id,name:profile.name,format:profile.format||'image',layout:profile.layout,nativeSettings:profile.nativeSettings||defaultNative,includePrintTime:profile.includePrintTime!==false,makeDefault});
+}
+async function setSharedDefault(id){return layoutAction('POST',`/${id}/default`,{});}
+async function removeSharedProfile(id){return layoutAction('DELETE',`/${id}`);}
+async function initializeSharedProfiles(){
+  const status=$('#layout-status');
+  try{
+    const stored=await api('layouts');
+    if(stored.profiles?.length){
+      const importedNames=new Set(stored.profiles.map(profile=>profile.name.toLocaleLowerCase()));
+      let importedAny=false;
+      for(const localProfile of layoutProfiles.profiles){
+        if(importedNames.has(localProfile.name.toLocaleLowerCase()))continue;
+        if(!/^[0-9a-f-]{36}$/i.test(localProfile.id))localProfile.id=crypto.randomUUID();
+        await saveSharedProfile(localProfile,false);importedNames.add(localProfile.name.toLocaleLowerCase());importedAny=true;
+      }
+      const shared=importedAny?await api('layouts'):stored;
+      layoutProfiles={profiles:shared.profiles.map(profile=>({id:profile.id,name:profile.name,layout:normalizeLayout(profile.layout),nativeSettings:normalizeNative(profile.nativeSettings),format:profile.format==='driver'?'driver':'image',includePrintTime:profile.includePrintTime!==false})),activeId:shared.defaultId||shared.profiles[0].id};
+    }else{
+      layoutProfiles.profiles.forEach(profile=>{if(!/^[0-9a-f-]{36}$/i.test(profile.id)){const oldId=profile.id;profile.id=crypto.randomUUID();if(layoutProfiles.activeId===oldId)layoutProfiles.activeId=profile.id;}});
+      if(!layoutProfiles.profiles.length)layoutProfiles={activeId:crypto.randomUUID(),profiles:[]};
+      if(!layoutProfiles.profiles.some(profile=>profile.id===layoutProfiles.activeId))layoutProfiles.activeId=layoutProfiles.profiles[0].id;
+      for(const profile of layoutProfiles.profiles)await saveSharedProfile(profile,profile.id===layoutProfiles.activeId);
+      const imported=await api('layouts');
+      layoutProfiles={profiles:imported.profiles.map(profile=>({id:profile.id,name:profile.name,layout:normalizeLayout(profile.layout),nativeSettings:normalizeNative(profile.nativeSettings),format:profile.format==='driver'?'driver':'image',includePrintTime:profile.includePrintTime!==false})),activeId:imported.defaultId||imported.profiles[0]?.id};
+      status.textContent='已将此浏览器现有排版方案迁入共享数据库。';
+    }
+    updateProfileSelectors();fillLayoutControls(savedLayout());fillNativeControls(activeProfile().nativeSettings);$('#layout-format').value=activeProfile().format||'image';applyEditorFormat($('#layout-format').value);$('#reprint-profile').value=layoutProfiles.activeId;persistProfiles();
+  }catch(error){status.textContent=`共享排版方案载入失败：${error.message}`;}
+}
 async function load() {
   const serial=++generation;
   const params = new URLSearchParams(new FormData($('#filters')));params.set('page',page);
@@ -314,30 +351,33 @@ $('#layout-controls').addEventListener('input',saveLayoutAndPreview);
 $('#layout-controls').addEventListener('change',saveLayoutAndPreview);
 $('#layout-controls').addEventListener('submit',event=>event.preventDefault());
 $('#layout-format').addEventListener('change',()=>{applyEditorFormat($('#layout-format').value);if(previewRecordId)previewLayout(previewRecordId,currentLayout(),$('#layout-format').value,currentNative());});
-$('#layout-profile').addEventListener('change',()=>{
+$('#layout-profile').addEventListener('change',async()=>{
   const profile=layoutProfiles.profiles.find(item=>item.id===$('#layout-profile').value);if(!profile)return;
-  layoutProfiles.activeId=profile.id;persistProfiles();$('#reprint-profile').value=profile.id;fillLayoutControls(profile.layout);fillNativeControls(profile.nativeSettings);$('#layout-format').value=profile.format||'image';applyEditorFormat(profile.format||'image');$('#layout-status').textContent=`已载入方案「${profile.name}」。`;
+  layoutProfiles.activeId=profile.id;persistProfiles();$('#reprint-profile').value=profile.id;fillLayoutControls(profile.layout);fillNativeControls(profile.nativeSettings);$('#layout-format').value=profile.format||'image';applyEditorFormat(profile.format||'image');
+  try{await setSharedDefault(profile.id);$('#layout-status').textContent=`已将「${profile.name}」设为所有用户和自动打印共用的默认方案。`;}
+  catch(error){$('#layout-status').textContent=error.message;}
   if(previewRecordId)previewLayout(previewRecordId,profile.layout,profile.format||'image',profile.nativeSettings);
 });
 $('#reprint-profile').addEventListener('change',()=>{
-  const profile=layoutProfiles.profiles.find(item=>item.id===$('#reprint-profile').value);if(profile){$('#layout-profile').value=profile.id;layoutProfiles.activeId=profile.id;persistProfiles();fillLayoutControls(profile.layout);fillNativeControls(profile.nativeSettings);$('#layout-format').value=profile.format||'image';applyEditorFormat(profile.format||'image');const mode=document.querySelector(`[name="reprint-mode"][value="${profile.format||'image'}"]`);if(mode)mode.checked=true;if(previewRecordId)previewLayout(previewRecordId,profile.layout,profile.format||'image',profile.nativeSettings);}
+  const profile=layoutProfiles.profiles.find(item=>item.id===$('#reprint-profile').value);if(profile){fillLayoutControls(profile.layout);fillNativeControls(profile.nativeSettings);$('#layout-format').value=profile.format||'image';applyEditorFormat(profile.format||'image');const mode=document.querySelector(`[name="reprint-mode"][value="${profile.format||'image'}"]`);if(mode)mode.checked=true;if(previewRecordId)previewLayout(previewRecordId,profile.layout,profile.format||'image',profile.nativeSettings);}
 });
-$('#layout-save').addEventListener('click',()=>{
+$('#layout-save').addEventListener('click',async()=>{
   const name=$('#layout-name').value.trim();if(!name){$('#layout-status').textContent='请先填写方案名称。';$('#layout-name').focus();return;}
   const existing=layoutProfiles.profiles.find(profile=>profile.name.toLocaleLowerCase()===name.toLocaleLowerCase());
-  const profile=existing||{id:crypto.randomUUID(),name,layout:currentLayout(),nativeSettings:currentNative(),format:'image'};profile.name=name;profile.layout=currentLayout();profile.nativeSettings=currentNative();profile.format=$('#layout-format').value;
-  if(!existing)layoutProfiles.profiles.push(profile);layoutProfiles.activeId=profile.id;persistProfiles();updateProfileSelectors();$('#layout-profile').value=profile.id;$('#reprint-profile').value=profile.id;$('#layout-status').textContent=existing?`已用当前设置覆盖同名方案「${name}」。`:`方案「${name}」已保存到此浏览器。`;
+  const profile=existing||{id:crypto.randomUUID(),name,layout:currentLayout(),nativeSettings:currentNative(),format:'image',includePrintTime:true};profile.name=name;profile.layout=currentLayout();profile.nativeSettings=currentNative();profile.format=$('#layout-format').value;
+  try{await saveSharedProfile(profile,true);if(!existing)layoutProfiles.profiles.push(profile);layoutProfiles.activeId=profile.id;persistProfiles();updateProfileSelectors();$('#layout-profile').value=profile.id;$('#reprint-profile').value=profile.id;$('#layout-status').textContent=existing?`已共享覆盖方案「${name}」。`:`方案「${name}」已保存到共享数据库。`;}
+  catch(error){$('#layout-status').textContent=error.message;}
 });
-$('#layout-update').addEventListener('click',()=>{
+$('#layout-update').addEventListener('click',async()=>{
   const profile=activeProfile();if(!profile)return;const name=$('#layout-name').value.trim();if(!name){$('#layout-status').textContent='请先填写方案名称。';return;}
   const collision=layoutProfiles.profiles.find(item=>item.id!==profile.id&&item.name.toLocaleLowerCase()===name.toLocaleLowerCase());
-  if(collision){collision.layout=currentLayout();collision.nativeSettings=currentNative();collision.format=$('#layout-format').value;layoutProfiles.profiles=layoutProfiles.profiles.filter(item=>item.id!==profile.id);layoutProfiles.activeId=collision.id;}
-  else{profile.name=name;profile.layout=currentLayout();profile.nativeSettings=currentNative();profile.format=$('#layout-format').value;}
-  persistProfiles();updateProfileSelectors();$('#layout-profile').value=layoutProfiles.activeId;$('#reprint-profile').value=layoutProfiles.activeId;$('#layout-status').textContent=`方案「${name}」已覆盖保存。`;
+  if(collision){collision.layout=currentLayout();collision.nativeSettings=currentNative();collision.format=$('#layout-format').value;try{await saveSharedProfile(collision,true);await removeSharedProfile(profile.id);layoutProfiles.profiles=layoutProfiles.profiles.filter(item=>item.id!==profile.id);layoutProfiles.activeId=collision.id;}catch(error){$('#layout-status').textContent=error.message;return;}}
+  else{profile.name=name;profile.layout=currentLayout();profile.nativeSettings=currentNative();profile.format=$('#layout-format').value;try{await saveSharedProfile(profile,true);}catch(error){$('#layout-status').textContent=error.message;return;}}
+  persistProfiles();updateProfileSelectors();$('#layout-profile').value=layoutProfiles.activeId;$('#reprint-profile').value=layoutProfiles.activeId;$('#layout-status').textContent=`方案「${name}」已覆盖保存并设为共享默认。`;
 });
-$('#layout-delete').addEventListener('click',()=>{
+$('#layout-delete').addEventListener('click',async()=>{
   if(layoutProfiles.profiles.length<=1){$('#layout-status').textContent='至少保留一个排版方案。';return;}
-  const removed=activeProfile();layoutProfiles.profiles=layoutProfiles.profiles.filter(profile=>profile.id!==removed.id);layoutProfiles.activeId=layoutProfiles.profiles[0].id;persistProfiles();updateProfileSelectors();fillLayoutControls(savedLayout());fillNativeControls(activeProfile().nativeSettings);$('#layout-status').textContent=`方案「${removed.name}」已删除。`;if(previewRecordId)previewLayout(previewRecordId,savedLayout(),activeProfile().format,activeProfile().nativeSettings);
+  const removed=activeProfile();try{await removeSharedProfile(removed.id);const stored=await api('layouts');layoutProfiles={profiles:stored.profiles.map(profile=>({id:profile.id,name:profile.name,layout:normalizeLayout(profile.layout),nativeSettings:normalizeNative(profile.nativeSettings),format:profile.format==='driver'?'driver':'image',includePrintTime:profile.includePrintTime!==false})),activeId:stored.defaultId||stored.profiles[0].id};persistProfiles();updateProfileSelectors();fillLayoutControls(savedLayout());fillNativeControls(activeProfile().nativeSettings);$('#layout-status').textContent=`已从共享方案中删除「${removed.name}」。`;if(previewRecordId)previewLayout(previewRecordId,savedLayout(),activeProfile().format,activeProfile().nativeSettings);}catch(error){$('#layout-status').textContent=error.message;}
 });
 $('#layout-reset').addEventListener('click',()=>{fillLayoutControls(defaultLayout);$('#layout-status').textContent='已载入当前格式的默认参数；点击“另存方案”或“覆盖保存”以保存。';saveLayoutAndPreview();});
 $('#filters').addEventListener('submit',e=>{e.preventDefault();page=1;load();});
@@ -350,5 +390,5 @@ $('#open-layout-editor').addEventListener('click',()=>{
   previewLayout(previewRecordId,currentLayout(),profile.format||'image',currentNative());
 });
 $('#close-layout-editor').addEventListener('click',()=>$('#layout-editor').close());
-$('#layout-format').add(new Option('电脑字体+打印机驱动（实验）','driver'));updateProfileSelectors();fillLayoutControls(savedLayout());fillNativeControls(activeProfile().nativeSettings);$('#layout-format').value=activeProfile().format||'image';applyEditorFormat($('#layout-format').value);$('#reprint-profile').value=layoutProfiles.activeId;$('#reprint-profile-wrap').hidden=true;persistProfiles();load();loadDiscarded();
+$('#layout-format').add(new Option('电脑字体+打印机驱动（实验）','driver'));$('#reprint-profile-wrap').hidden=true;initializeSharedProfiles();load();loadDiscarded();
 $('#refresh-device-status').addEventListener('click',loadDeviceStatus);loadDeviceStatus();setInterval(()=>{if(!document.hidden)loadDeviceStatus();},15000);
