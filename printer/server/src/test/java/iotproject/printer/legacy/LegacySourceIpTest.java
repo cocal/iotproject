@@ -2,7 +2,6 @@ package iotproject.printer.legacy;
 
 import iotproject.printer.jobs.PrintJobRepository;
 import iotproject.printer.render.LegacyEscPosRenderer;
-import iotproject.printer.render.PrinterDriverRenderer;
 import iotproject.printer.tunnel.TunnelGateway;
 import org.junit.jupiter.api.Test;
 import java.net.*;
@@ -62,14 +61,12 @@ class LegacySourceIpTest {
         UUID id = UUID.randomUUID();
         when(jobs.createLegacyJob(anyString(), anyMap(), anyString())).thenReturn(id);
         var receiptRenderer = mock(LegacyEscPosRenderer.class);
-        var driverRenderer = mock(PrinterDriverRenderer.class);
         var tunnel = mock(TunnelGateway.class);
-        when(receiptRenderer.renderReceiptPreview(anyString(), any(), eq(true))).thenReturn(new byte[]{1});
-        when(driverRenderer.render(any(byte[].class))).thenReturn(new byte[]{2});
+        when(receiptRenderer.renderReceipt(anyString(), any(), eq(true))).thenReturn(new byte[]{2});
         doThrow(new java.io.IOException("Target connection rejected: REFUSED"))
                 .when(tunnel).sendRawToMappedPort("qingliu-esp8266",9100,new byte[]{2});
         var receiver = new LegacyTcpReceiver(jobs, new LegacyReceiptPreprocessor(new LegacyInvoiceParser()),
-                receiptRenderer, driverRenderer, tunnel, "qingliu-esp8266", 9100, 0, "127.0.0.1");
+                receiptRenderer, tunnel, "qingliu-esp8266", 9100, 0, "127.0.0.1");
         try(var listener=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"));
             var sender=new Socket("127.0.0.1",listener.getLocalPort());var accepted=listener.accept()) {
             var method=LegacyTcpReceiver.class.getDeclaredMethod("handle",Socket.class);method.setAccessible(true);
@@ -81,16 +78,15 @@ class LegacySourceIpTest {
             handling.get(3,TimeUnit.SECONDS);
             verify(jobs,timeout(3000)).markAutomaticPrintFailed(eq(id),eq("PRINTER_UNREACHABLE"),contains("REFUSED"));
             verify(tunnel,timeout(3000).times(1)).sendRawToMappedPort("qingliu-esp8266",9100,new byte[]{2});
+            verify(receiptRenderer, timeout(3000)).renderReceipt(anyString(), any(), eq(true));
         } finally { receiver.stop(); }
     }
 
     private LegacyTcpReceiver receiver(PrintJobRepository jobs) throws Exception {
         var receiptRenderer = mock(LegacyEscPosRenderer.class);
-        var driverRenderer = mock(PrinterDriverRenderer.class);
         var tunnel = mock(TunnelGateway.class);
-        when(receiptRenderer.renderReceiptPreview(anyString(), any(), eq(true))).thenReturn(new byte[]{1});
-        when(driverRenderer.render(any(byte[].class))).thenReturn(new byte[]{2});
+        when(receiptRenderer.renderReceipt(anyString(), any(), eq(true))).thenReturn(new byte[]{2});
         return new LegacyTcpReceiver(jobs, new LegacyReceiptPreprocessor(new LegacyInvoiceParser()),
-                receiptRenderer, driverRenderer, tunnel, "qingliu-esp8266", 9100, 0, "127.0.0.1");
+                receiptRenderer, tunnel, "qingliu-esp8266", 9100, 0, "127.0.0.1");
     }
 }

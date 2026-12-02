@@ -2,7 +2,6 @@ package iotproject.printer.legacy;
 
 import iotproject.printer.jobs.PrintJobRepository;
 import iotproject.printer.render.LegacyEscPosRenderer;
-import iotproject.printer.render.PrinterDriverRenderer;
 import iotproject.printer.tunnel.TunnelGateway;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -38,7 +37,6 @@ public class LegacyTcpReceiver {
     private final PrintJobRepository jobs;
     private final LegacyReceiptPreprocessor preprocessor;
     private final LegacyEscPosRenderer receiptRenderer;
-    private final PrinterDriverRenderer driverRenderer;
     private final TunnelGateway tunnel;
     private final String printDeviceId;
     private final int printerPort;
@@ -59,8 +57,7 @@ public class LegacyTcpReceiver {
     private volatile ServerSocket serverSocket;
 
     public LegacyTcpReceiver(PrintJobRepository jobs, LegacyReceiptPreprocessor preprocessor,
-                             LegacyEscPosRenderer receiptRenderer, PrinterDriverRenderer driverRenderer,
-                             TunnelGateway tunnel,
+                             LegacyEscPosRenderer receiptRenderer, TunnelGateway tunnel,
                              @Value("${printer.auto-print.device-id:qingliu-esp8266}") String printDeviceId,
                              @Value("${printer.auto-print.printer-port:9100}") int printerPort,
                              @Value("${printer.legacy.port:9100}") int port,
@@ -68,7 +65,6 @@ public class LegacyTcpReceiver {
         this.jobs = jobs;
         this.preprocessor = preprocessor;
         this.receiptRenderer = receiptRenderer;
-        this.driverRenderer = driverRenderer;
         this.tunnel = tunnel;
         this.printDeviceId = printDeviceId;
         this.printerPort = printerPort;
@@ -174,9 +170,8 @@ public class LegacyTcpReceiver {
             long started = System.nanoTime();
             byte[] artifact;
             try {
-                byte[] preview = receiptRenderer.renderReceiptPreview(processed.normalizedText(),
+                artifact = receiptRenderer.renderReceipt(rawPayload,
                         LegacyEscPosRenderer.LayoutSettings.defaults(), true);
-                artifact = driverRenderer.render(preview);
             } catch (Exception e) {
                 String reason = failureReason(e);
                 jobs.markRenderFailed(id, reason);
@@ -189,7 +184,7 @@ public class LegacyTcpReceiver {
             try {
                 tunnel.sendRawToMappedPort(printDeviceId, printerPort, artifact);
                 jobs.markAutomaticPrintSent(id);
-                log.info("Automatically forwarded print job {} to device {} port {}: {} bytes, renderMs={} sendMs={}",
+                log.info("Automatically forwarded image-mode print job {} to device {} port {}: {} bytes, renderMs={} sendMs={}",
                         id, printDeviceId, printerPort, artifact.length,
                         (sendStarted - started) / 1_000_000, (System.nanoTime() - sendStarted) / 1_000_000);
             } catch (Exception e) {
