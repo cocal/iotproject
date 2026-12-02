@@ -138,7 +138,7 @@ class LegacyEscPosRendererTest {
     }
 
     @Test
-    void wrapsOnlyLongProductNamesAndKeepsNumericColumnsOnFirstLine() throws Exception {
+    void shrinksLongProductNamesToFitWithoutTruncatingOrAddingRows() throws Exception {
         String receipt = "清流镇同利五金电器销售部\n销售单\n单号：LONG-001\n时间：2026-11-22"
                 + "\n品名 数量 单价 金额"
                 + "\n普通插座 2 18.50 37.00"
@@ -146,13 +146,27 @@ class LegacyEscPosRendererTest {
                 + "\nPVC给水管热熔管材四分管道抗压耐高温饮用水管(每根4米) 1 105.00 105.00"
                 + "\n加厚不锈钢十字槽沉头自攻螺丝木螺钉装修固定专用批量装(包) 12 8.50 102.00"
                 + "\n实收：324.40\n地址：清流镇测试街道";
+        String shortNames = receipt.replace("公牛超薄墙壁开关插座面板家用86型一开双控带荧光大板白色", "商品")
+                .replace("PVC给水管热熔管材四分管道抗压耐高温饮用水管(每根4米)", "商品")
+                .replace("加厚不锈钢十字槽沉头自攻螺丝木螺钉装修固定专用批量装(包)", "商品");
         byte[] previewPng = renderer.renderReceiptPreview(receipt);
         BufferedImage preview = ImageIO.read(new java.io.ByteArrayInputStream(previewPng));
+        BufferedImage shortPreview = ImageIO.read(new java.io.ByteArrayInputStream(renderer.renderReceiptPreview(shortNames)));
         byte[] raster = renderer.renderReceipt(receipt);
         byte[] previewRaster = renderer.renderImage(previewPng);
+        BufferedImage measure = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = measure.createGraphics();
+        Font fitted;
+        try {
+            fitted = renderer.fitTableNameFont(graphics,
+                    "公牛超薄墙壁开关插座面板家用86型一开双控带荧光大板白色", new Font("Noto Sans CJK SC", Font.PLAIN, 28));
+        } finally {
+            graphics.dispose();
+        }
 
         assertEquals(576, preview.getWidth());
-        assertTrue(preview.getHeight() > 500, "long product names should add continuation lines");
+        assertEquals(shortPreview.getHeight(), preview.getHeight(), "long names stay on one row");
+        assertTrue(fitted.getSize() < 28, "long names use a smaller font");
         assertArrayEquals(new byte[]{0x1b, '@', 0x1d, 'v', '0', 0, 72, 0},
                 java.util.Arrays.copyOf(previewRaster, 8));
         assertTrue(raster.length > 8);

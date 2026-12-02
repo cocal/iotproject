@@ -167,11 +167,16 @@ public class LegacyEscPosRenderer {
         BufferedImage measureImage = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
         Graphics2D measureGraphics = measureImage.createGraphics();
         try {
-            for (Row row : rows) {
-                measureGraphics.setFont(row.font);
+            for (Row sourceRow : rows) {
+                Row row = sourceRow;
                 TableLine tableLine = row.tableLine;
+                if (tableLine != null) {
+                    row = new Row(row.text, fitTableNameFont(measureGraphics, tableLine.name, row.font),
+                            row.align, row.leading, row.before, row.after, row.rule, tableLine);
+                }
+                measureGraphics.setFont(row.font);
                 List<String> lines = tableLine == null ? wrap(row.text, measureGraphics.getFontMetrics())
-                        : List.of(singleLine(tableLine.name, measureGraphics.getFontMetrics(), TABLE_NAME_WIDTH));
+                        : List.of(tableLine.name);
                 layout.add(new LayoutRow(row, lines, tableLine));
                 height += row.before + (row.rule ? 7 : 0) + lines.size() * row.leading + row.after;
                 if (height > MAX_HEIGHT) throw new IllegalArgumentException("image_dimensions_invalid");
@@ -202,7 +207,7 @@ public class LegacyEscPosRenderer {
                 if (item.tableLine != null) {
                     TableLine cells = item.tableLine;
                     for (int lineIndex = 0; lineIndex < item.lines.size(); lineIndex++) {
-                        graphics.drawString(item.lines.get(lineIndex), 8, y + row.leading - 3);
+                        drawTableName(graphics, item.lines.get(lineIndex), 8, y + row.leading - 3);
                         if (lineIndex == 0) {
                             drawCentered(graphics, cells.quantity, QUANTITY_CENTER, y + row.leading - 3);
                             drawCentered(graphics, cells.price, PRICE_CENTER, y + row.leading - 3);
@@ -235,17 +240,28 @@ public class LegacyEscPosRenderer {
         return font("Noto Sans CJK SC", 26, false);
     }
 
-    private String singleLine(String text, FontMetrics metrics, int maxWidth) {
-        if (metrics.stringWidth(text) <= maxWidth) return text;
-        StringBuilder result = new StringBuilder();
-        for (int offset = 0; offset < text.length();) {
-            int cp = text.codePointAt(offset);
-            String next = new String(Character.toChars(cp));
-            if (metrics.stringWidth(result.toString() + next + "…") > maxWidth) break;
-            result.append(next);
-            offset += Character.charCount(cp);
+    Font fitTableNameFont(Graphics2D graphics, String text, Font baseFont) {
+        for (int size = baseFont.getSize(); size >= MIN_TABLE_NAME_FONT_SIZE; size--) {
+            Font candidate = baseFont.deriveFont((float) size);
+            if (graphics.getFontMetrics(candidate).stringWidth(text) <= TABLE_NAME_WIDTH) return candidate;
         }
-        return result + "…";
+        return baseFont.deriveFont((float) MIN_TABLE_NAME_FONT_SIZE);
+    }
+
+    private void drawTableName(Graphics2D graphics, String text, int x, int baseline) {
+        int textWidth = graphics.getFontMetrics().stringWidth(text);
+        if (textWidth <= TABLE_NAME_WIDTH) {
+            graphics.drawString(text, x, baseline);
+            return;
+        }
+        var transform = graphics.getTransform();
+        try {
+            graphics.translate(x, baseline);
+            graphics.scale((double) TABLE_NAME_WIDTH / textWidth, 1);
+            graphics.drawString(text, 0, 0);
+        } finally {
+            graphics.setTransform(transform);
+        }
     }
 
     private Font font(String family, int size, boolean bold) {
@@ -253,6 +269,7 @@ public class LegacyEscPosRenderer {
     }
 
     private static final int TABLE_NAME_WIDTH = 232;
+    private static final int MIN_TABLE_NAME_FONT_SIZE = 10;
     private static final int QUANTITY_CENTER = 284; // Shift left by two 28 px Chinese glyph widths.
     private static final int PRICE_CENTER = 389; // Shift left by two 28 px Chinese glyph widths.
     private static final int AMOUNT_RIGHT = 568;
