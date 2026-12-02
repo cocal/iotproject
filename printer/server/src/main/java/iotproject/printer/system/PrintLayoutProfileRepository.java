@@ -56,7 +56,7 @@ public class PrintLayoutProfileRepository {
                     include_print_time = EXCLUDED.include_print_time,
                     is_default = EXCLUDED.is_default, updated_by = EXCLUDED.updated_by,
                     updated_at = CURRENT_TIMESTAMP
-                """, input.id(), input.name().trim(), input.format(), mapper.writeValueAsString(input.layout().validated()),
+                """, input.id(), input.name().trim(), input.makeDefault() ? "image" : input.format(), mapper.writeValueAsString(input.layout().validated()),
                 mapper.writeValueAsString(input.nativeSettings().validated()), input.includePrintTime(), input.makeDefault(), operator);
     }
 
@@ -65,7 +65,7 @@ public class PrintLayoutProfileRepository {
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM printer_layout_profiles WHERE id = ?", Integer.class, id);
         if (count == null || count == 0) return false;
         jdbc.update("UPDATE printer_layout_profiles SET is_default = FALSE, updated_at = CURRENT_TIMESTAMP WHERE is_default = TRUE");
-        jdbc.update("UPDATE printer_layout_profiles SET is_default = TRUE, updated_at = CURRENT_TIMESTAMP WHERE id = ?", id);
+        jdbc.update("UPDATE printer_layout_profiles SET is_default = TRUE, format = 'image', updated_at = CURRENT_TIMESTAMP WHERE id = ?", id);
         return true;
     }
 
